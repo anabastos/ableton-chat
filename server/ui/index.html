@@ -1,0 +1,354 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ableton Chat</title>
+<style>
+  :root {
+    --bg: #131313;
+    --panel: #1c1c1c;
+    --panel-2: #242424;
+    --border: #333;
+    --text: #e9e9e9;
+    --muted: #9a9a9a;
+    --accent: #ff764d;
+    --accent-dim: #7a3a26;
+    --ok: #6fcf6f;
+    --bad: #e05d5d;
+    --code-bg: #0e0e0e;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font: 13px/1.45 -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif;
+    display: flex; flex-direction: column; height: 100vh; overflow: hidden;
+  }
+  header {
+    display: flex; align-items: center; gap: 8px; padding: 8px 10px;
+    background: var(--panel); border-bottom: 1px solid var(--border); flex: 0 0 auto;
+  }
+  .brand { display: flex; align-items: center; gap: 6px; font-weight: 600; letter-spacing: .2px; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 6px var(--accent); }
+  .spacer { flex: 1; }
+  .seg { display: flex; border: 1px solid var(--border); border-radius: 7px; overflow: hidden; }
+  .seg button {
+    background: transparent; border: 0; color: var(--muted); padding: 4px 9px; font-size: 12px;
+    cursor: pointer;
+  }
+  .seg button.active { background: var(--accent); color: #1a1200; font-weight: 600; }
+  .pill {
+    font-size: 11px; color: var(--muted); border: 1px solid var(--border); border-radius: 999px;
+    padding: 2px 7px; white-space: nowrap;
+  }
+  .pill.on { color: var(--ok); border-color: #2f5a2f; }
+  .pill.off { color: var(--bad); border-color: #5a2f2f; }
+  .icon-btn {
+    background: transparent; border: 1px solid var(--border); color: var(--muted); border-radius: 7px;
+    padding: 4px 8px; font-size: 12px; cursor: pointer;
+  }
+  .icon-btn:hover { color: var(--text); border-color: #555; }
+  #messages {
+    flex: 1 1 auto; overflow-y: auto; padding: 12px 10px 4px; display: flex; flex-direction: column; gap: 10px;
+    scroll-behavior: smooth;
+  }
+  .msg { max-width: 96%; word-wrap: break-word; }
+  .msg.user { align-self: flex-end; background: var(--panel-2); border: 1px solid var(--border);
+              border-radius: 10px 10px 2px 10px; padding: 7px 10px; white-space: pre-wrap; }
+  .msg.assistant { align-self: flex-start; }
+  .msg.assistant .text { white-space: pre-wrap; }
+  .msg .who { font-size: 10px; color: var(--muted); margin-bottom: 3px; text-transform: uppercase; letter-spacing: .6px; }
+  .tool {
+    font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 11px; color: var(--muted);
+    background: var(--panel); border: 1px solid var(--border); border-radius: 6px;
+    padding: 3px 7px; margin: 3px 0; display: flex; gap: 6px; align-items: baseline;
+  }
+  .tool .name { color: var(--accent); }
+  .tool .res { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
+  .tool .arrow { color: var(--accent-dim); }
+  .error { color: var(--bad); white-space: pre-wrap; border-left: 2px solid var(--bad); padding-left: 6px; }
+  pre {
+    background: var(--code-bg); border: 1px solid var(--border); border-radius: 6px; padding: 6px 8px;
+    overflow-x: auto; font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 11.5px; margin: 5px 0;
+  }
+  code { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 11.5px; }
+  .cursor { display: inline-block; width: 7px; height: 13px; background: var(--accent); vertical-align: text-bottom;
+            animation: blink 1s steps(2) infinite; }
+  @keyframes blink { 50% { opacity: 0; } }
+  footer { flex: 0 0 auto; padding: 8px 10px 10px; background: var(--panel); border-top: 1px solid var(--border); }
+  .input-row { display: flex; gap: 6px; align-items: flex-end; }
+  textarea {
+    flex: 1; resize: none; background: var(--panel-2); color: var(--text); border: 1px solid var(--border);
+    border-radius: 8px; padding: 7px 9px; font: inherit; max-height: 120px; min-height: 34px; outline: none;
+  }
+  textarea:focus { border-color: var(--accent-dim); }
+  .send {
+    background: var(--accent); color: #1a1200; border: 0; border-radius: 8px; padding: 8px 12px; font-weight: 700;
+    cursor: pointer; font-size: 13px;
+  }
+  .send:disabled { opacity: .45; cursor: default; }
+  .hint { font-size: 10.5px; color: var(--muted); margin-top: 5px; display: flex; justify-content: space-between; }
+  .welcome { color: var(--muted); font-size: 12px; line-height: 1.6; padding: 6px 2px; }
+  .welcome b { color: var(--text); }
+  ::-webkit-scrollbar { width: 8px; }
+  ::-webkit-scrollbar-thumb { background: #3a3a3a; border-radius: 4px; }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand"><span class="dot"></span>Ableton Chat</div>
+  <div class="spacer"></div>
+  <div class="seg" id="brainSeg" title="Quem responde">
+    <button data-brain="claude" class="active">Claude</button>
+    <button data-brain="hermes">Hermes</button>
+  </div>
+  <span class="pill" id="livePill" title="Ponte com o Live">Live ?</span>
+  <button class="icon-btn" id="newChat" title="Comecar conversa nova">+ nova</button>
+</header>
+
+<main id="messages"></main>
+
+<footer>
+  <div class="input-row">
+    <textarea id="input" rows="1" placeholder="fala com o Live… (Enter envia, Shift+Enter quebra linha)"></textarea>
+    <button class="send" id="send">Enviar</button>
+  </div>
+  <div class="hint"><span id="stateHint">—</span><span>ableton-chat</span></div>
+</footer>
+
+<script>
+(function () {
+  "use strict";
+  var SESSION = "default";
+  var brain = localStorage.getItem("abletonchat.brain") || "claude";
+  var busy = false;
+  var messagesEl = document.getElementById("messages");
+  var inputEl = document.getElementById("input");
+  var sendEl = document.getElementById("send");
+  var livePill = document.getElementById("livePill");
+  var stateHint = document.getElementById("stateHint");
+
+  function el(tag, cls, text) {
+    var node = document.createElement(tag);
+    if (cls) node.className = cls;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  }
+
+  function renderMarkdownish(container, text) {
+    // blocos ```...``` viram <pre>; o resto texto puro
+    var parts = String(text || "").split(/```/);
+    parts.forEach(function (part, i) {
+      if (!part) return;
+      if (i % 2 === 1) {
+        var code = part.replace(/^[a-zA-Z0-9_-]*\n/, "");
+        container.appendChild(el("pre", "", code));
+      } else {
+        container.appendChild(el("div", "text", part));
+      }
+    });
+  }
+
+  function scrollDown() { messagesEl.scrollTop = messagesEl.scrollHeight; }
+
+  function addUser(text) {
+    var wrap = el("div", "msg user");
+    wrap.appendChild(el("div", "who", "voce"));
+    wrap.appendChild(document.createTextNode(text));
+    messagesEl.appendChild(wrap);
+    scrollDown();
+  }
+
+  function addAssistant() {
+    var wrap = el("div", "msg assistant");
+    var who = el("div", "who", brain === "hermes" ? "hermes" : "claude");
+    wrap.appendChild(who);
+    var body = el("div", "body");
+    wrap.appendChild(body);
+    messagesEl.appendChild(wrap);
+    return { wrap: wrap, body: body, text: "", textNode: null, cursor: null };
+  }
+
+  function currentTextNode(holder) {
+    if (!holder.textNode) {
+      holder.textNode = el("div", "text");
+      holder.body.appendChild(holder.textNode);
+    }
+    return holder.textNode;
+  }
+
+  function addToolChip(holder, name, input, arrow) {
+    holder.textNode = null; // proximo texto vira um novo bloco depois do chip
+    var chip = el("div", "tool");
+    var nameEl = el("span", "name", (arrow || "→") + " " + name);
+    chip.appendChild(nameEl);
+    var resEl = el("span", "res", input ? JSON.stringify(input) : "");
+    chip.appendChild(resEl);
+    holder.body.appendChild(chip);
+    scrollDown();
+    return resEl;
+  }
+
+  function finalize(holder) {
+    // re-render: texto puro com blocos de codigo
+    var raw = holder.text;
+    holder.body.innerHTML = "";
+    if (raw && raw.trim()) renderMarkdownish(holder.body, raw);
+  }
+
+  function handleEvent(holder, ev) {
+    if (ev.type === "text") {
+      holder.text += ev.delta || "";
+      var node = currentTextNode(holder);
+      node.textContent = holder.text;
+      scrollDown();
+    } else if (ev.type === "tool_call") {
+      holder.lastChip = addToolChip(holder, ev.name, ev.input, "→");
+      setHint("chamando " + ev.name + "…");
+    } else if (ev.type === "tool_result") {
+      if (holder.lastChip) holder.lastChip.textContent = (ev.preview || "").split("\n")[0];
+      setHint("resultado de " + ev.name);
+    } else if (ev.type === "error") {
+      holder.body.appendChild(el("div", "error", ev.message || "erro"));
+      setHint("erro");
+    } else if (ev.type === "done") {
+      if (!holder.text && ev.text) holder.text = ev.text;
+      finalize(holder);
+    }
+  }
+
+  function setHint(t) { stateHint.textContent = t; }
+
+  async function readStream(response, holder) {
+    var reader = response.body.getReader();
+    var decoder = new TextDecoder();
+    var buffer = "";
+    while (true) {
+      var chunk = await reader.read();
+      if (chunk.done) break;
+      buffer += decoder.decode(chunk.value, { stream: true });
+      var idx;
+      while ((idx = buffer.indexOf("\n\n")) !== -1) {
+        var frame = buffer.slice(0, idx);
+        buffer = buffer.slice(idx + 2);
+        frame.split("\n").forEach(function (line) {
+          if (line.indexOf("data:") !== 0) return;
+          var payload = line.slice(5).trim();
+          if (!payload) return;
+          try { handleEvent(holder, JSON.parse(payload)); } catch (e) { /* ignora */ }
+        });
+      }
+    }
+    if (holder.text) finalize(holder);
+  }
+
+  async function send() {
+    var text = inputEl.value.trim();
+    if (!text || busy) return;
+    busy = true; sendEl.disabled = true;
+    inputEl.value = ""; autoGrow();
+    addUser(text);
+    var holder = addAssistant();
+    setHint("pensando…");
+    try {
+      var resp = await fetch("/api/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ brain: brain, message: text, session: SESSION }),
+      });
+      if (!resp.ok) {
+        var err = await resp.json().catch(function () { return { error: "HTTP " + resp.status }; });
+        handleEvent(holder, { type: "error", message: err.error || ("HTTP " + resp.status) });
+      } else {
+        await readStream(resp, holder);
+      }
+    } catch (e) {
+      handleEvent(holder, { type: "error", message: String(e) });
+    }
+    busy = false; sendEl.disabled = false; setHint("pronto");
+    inputEl.focus(); scrollDown();
+  }
+
+  function autoGrow() {
+    inputEl.style.height = "auto";
+    inputEl.style.height = Math.min(inputEl.scrollHeight, 120) + "px";
+  }
+
+  function setBrain(next) {
+    brain = next;
+    localStorage.setItem("abletonchat.brain", next);
+    document.querySelectorAll("#brainSeg button").forEach(function (b) {
+      b.classList.toggle("active", b.dataset.brain === next);
+    });
+  }
+
+  async function refreshHealth() {
+    try {
+      var resp = await fetch("/api/health");
+      var data = await resp.json();
+      var live = !!data.live;
+      livePill.textContent = live ? "Live on" : "Live off";
+      livePill.className = "pill " + (live ? "on" : "off");
+      livePill.title = "ponte do Live em " + data.live_target;
+    } catch (e) {
+      livePill.textContent = "servidor off";
+      livePill.className = "pill off";
+    }
+  }
+
+  async function loadHistory() {
+    try {
+      var resp = await fetch("/api/history?session=" + SESSION);
+      var data = await resp.json();
+      var msgs = data.messages || [];
+      if (!msgs.length) {
+        var welcome = el("div", "welcome");
+        welcome.innerHTML = "<b>Chat no Live.</b> Escolha <b>Claude</b> (controla o Live direto pelas ferramentas) ou <b>Hermes</b> (conversa + tools por bloco JSON).<br>" +
+          "Ex: <code>cria uma track de kick com 4 tempos e um bass em F menor</code>, <code>qual o BPM e as tracks da sessao?</code>, <code>aumenta o attack do serrum na track 2</code>";
+        messagesEl.appendChild(welcome);
+        return;
+      }
+      msgs.forEach(function (m) {
+        if (m.role === "user") addUser(m.text);
+        else {
+          var wrap = el("div", "msg assistant");
+          wrap.appendChild(el("div", "who", "assistente"));
+          var body = el("div", "body");
+          renderMarkdownish(body, m.text);
+          wrap.appendChild(body);
+          messagesEl.appendChild(wrap);
+        }
+      });
+      scrollDown();
+    } catch (e) { /* sem historico */ }
+  }
+
+  document.querySelectorAll("#brainSeg button").forEach(function (b) {
+    b.addEventListener("click", function () { setBrain(b.dataset.brain); });
+  });
+  sendEl.addEventListener("click", send);
+  inputEl.addEventListener("input", autoGrow);
+  inputEl.addEventListener("keydown", function (e) {
+    if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); }
+  });
+  document.getElementById("newChat").addEventListener("click", async function () {
+    if (busy) return;
+    await fetch("/api/reset", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ session: SESSION }),
+    });
+    messagesEl.innerHTML = "";
+    loadHistory();
+  });
+
+  setBrain(brain);
+  loadHistory();
+  refreshHealth();
+  setInterval(refreshHealth, 5000);
+  inputEl.focus();
+})();
+</script>
+</body>
+</html>
