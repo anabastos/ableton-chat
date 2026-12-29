@@ -19,7 +19,11 @@ def main():
         with open(log_path, "a", encoding="utf-8") as fh:
             fh.write(json.dumps(argv) + "\n")
 
-    prompt = argv[1] if len(argv) > 1 and argv[0] == "-p" else ""
+    # o ableton-chat manda a mensagem pelo stdin (`claude -p` sem argumento)
+    if len(argv) > 1 and argv[0] == "-p" and not argv[1].startswith("--"):
+        prompt = argv[1]
+    else:
+        prompt = sys.stdin.read().strip()
     resumed = "--resume" in argv
     mode = os.environ.get("FAKE_CLAUDE_MODE", "ok")
 

@@ -1,6 +1,6 @@
 """Configuracao do ableton-chat.
 
-Tudo mora em ~/.ableton-chat/ (ou $ABLETON_CHAT_HOME):
+Tudo mora em %USERPROFILE%\.ableton-chat\ (ou %ABLETON_CHAT_HOME%):
   config.json   ajustes (este modulo escreve os defaults na primeira execucao)
   .env          segredos: ANTHROPIC_API_KEY, HERMES_API_KEY (nunca no config.json)
   logs/         server.log, mcp.log
@@ -12,6 +12,7 @@ from __future__ import annotations
 import copy
 import json
 import os
+import shutil
 from pathlib import Path
 
 APP_DIR = Path(os.environ.get("ABLETON_CHAT_HOME") or (Path.home() / ".ableton-chat"))
@@ -151,3 +152,14 @@ def secret(name: str, cfg_key: str | None = None, cfg: dict | None = None) -> st
             node = node.get(part, {}) if isinstance(node, dict) else {}
         value = node if isinstance(node, str) else ""
     return value
+
+
+def resolve_bin(name: str) -> str:
+    """Caminho completo de um executavel no PATH (no Windows acha .exe/.cmd).
+
+    subprocess no Windows nao procura .cmd/.bat sozinho (ex.: o `claude.cmd`
+    que o npm instala), entao sempre resolvemos antes de chamar.
+    """
+    if not name:
+        return name
+    return shutil.which(name) or name

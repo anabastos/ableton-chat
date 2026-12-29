@@ -8,15 +8,18 @@ from __future__ import annotations
 
 import json
 import os
-import select
+import queue
 import subprocess
 import threading
 import time
 from typing import Any
 
 from . import __version__
+from .config import resolve_bin
 
 PROTOCOL_VERSION = "2025-06-18"
+# no Windows, nao abre uma janela de console para cada subprocesso
+NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 
 class MCPError(RuntimeError):
@@ -26,7 +29,7 @@ class MCPError(RuntimeError):
 class MCPClient:
     def __init__(self, command: str, args: list[str] | None = None, name: str = "ableton",
                  env: dict | None = None, log_path=None, cwd: str | None = None):
-        self.command = [command, *(args or [])]
+        self.command = [resolve_bin(command), *(args or [])]
         self.name = name
         self._env = {**os.environ, **(env or {})}
         self._log_path = log_path
@@ -35,6 +38,7 @@ class MCPClient:
         self._lock = threading.RLock()
         self._next_id = 1
         self._buf = b""
+        self._chunks: queue.Queue = queue.Queue()
         self._tools: list[dict] | None = None
 
     # ---------------------------------------------------------------- util
@@ -77,13 +81,28 @@ class MCPClient:
             remaining = deadline - time.monotonic()
             if remaining <= 0:
                 raise MCPError(f"timeout esperando resposta do servidor MCP '{self.name}'")
-            ready, _, _ = select.select([self._proc.stdout], [], [], remaining)
-            if not ready:
-                raise MCPError(f"timeout esperando resposta do servidor MCP '{self.name}'")
-            chunk = os.read(self._proc.stdout.fileno(), 65536)
+            # select() nao funciona com pipes no Windows: uma thread le o stdout
+            # e entrega os pedacos numa fila (ver _pump_stdout).
+            try:
+                chunk = self._chunks.get(timeout=remaining)
+            except queue.Empty:
+                raise MCPError(f"timeout esperando resposta do servidor MCP '{self.name}'") from None
             if not chunk:
                 raise MCPError(f"servidor MCP '{self.name}' encerrou a conexao")
             self._buf += chunk
+
+    @staticmethod
+    def _pump_stdout(stream, chunks: queue.Queue) -> None:
+        try:
+            while True:
+                chunk = stream.read1(65536) if hasattr(stream, "read1") else stream.read(65536)
+                if not chunk:
+                    break
+                chunks.put(chunk)
+        except (OSError, ValueError):
+            pass
+        finally:
+            chunks.put(b"")
 
     def _request(self, method: str, params: dict | None, timeout: float) -> Any:
         with self._lock:
@@ -119,6 +138,7 @@ class MCPClient:
                     bufsize=0,
                     env=self._env,
                     cwd=self._cwd,
+                    creationflags=NO_WINDOW,
                 )
             except FileNotFoundError as exc:
                 raise MCPError(f"comando do servidor MCP nao encontrado: {self.command[0]!r}") from exc
@@ -126,6 +146,9 @@ class MCPClient:
                 if stderr_target is not subprocess.DEVNULL:
                     stderr_target.close()
             self._buf = b""
+            self._chunks = queue.Queue()
+            threading.Thread(target=self._pump_stdout, args=(self._proc.stdout, self._chunks),
+                             name=f"mcp-{self.name}-stdout", daemon=True).start()
             self._tools = None
             # handshake MCP
             msg_id = self._next_id

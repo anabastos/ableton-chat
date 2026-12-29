@@ -17,6 +17,15 @@ if str(SERVER_DIR) not in sys.path:
     sys.path.insert(0, str(SERVER_DIR))
 
 
+def fake_claude_bin() -> str:
+    """No Windows um .py nao e executavel: cria um .cmd que chama o Python atual."""
+    if os.name != "nt":
+        return str(FAKE_CLAUDE)
+    wrapper = Path(tempfile.gettempdir()) / "ableton-chat-fake-claude.cmd"
+    wrapper.write_text(f'@"{sys.executable}" "{FAKE_CLAUDE}" %*\r\n', encoding="utf-8")
+    return str(wrapper)
+
+
 def import_app():
     sys.path.insert(0, str(SERVER_DIR))
 
@@ -27,7 +36,7 @@ def base_config(**overrides):
 
     cfg = _deep_merge(DEFAULTS, {})
     cfg["mcp"] = {"name": "ableton", "command": sys.executable, "args": [str(FAKE_MCP)]}
-    cfg["claude"]["bin"] = str(FAKE_CLAUDE)
+    cfg["claude"]["bin"] = fake_claude_bin()
     return _deep_merge(cfg, overrides)
 
 

@@ -20,11 +20,11 @@ import urllib.request
 from pathlib import Path
 from typing import Iterator
 
-from .config import APP_DIR, HERMES_CORE_TOOLS, secret
-from .mcp import MCPClient, MCPError, get_client
+from .config import APP_DIR, HERMES_CORE_TOOLS, resolve_bin, secret
+from .mcp import NO_WINDOW, MCPClient, MCPError, get_client
 
 SYSTEM_CLAUDE = (
-    "Voce e o assistente de producao musical da Ana dentro do Ableton Live 12 (macOS). "
+    "Voce e o assistente de producao musical da Ana dentro do Ableton Live 12 (Windows). "
     "Interaja com o Live pelas ferramentas MCP do servidor 'ableton' (nomes mcp__ableton__*). "
     "Antes de mudar algo, olhe o estado com get_session_snapshot. "
     "Se uma ferramenta falhar, leia o erro e tente outra abordagem; nao invente parametros. "
@@ -88,16 +88,20 @@ class ClaudeCodeBrain(Brain):
 
     def mcp_config_path(self) -> Path:
         spec = self.mcp_spec
-        data = {"mcpServers": {spec["name"]: {"command": spec["command"], "args": spec.get("args", [])}}}
+        data = {"mcpServers": {spec["name"]: {"command": resolve_bin(spec["command"]),
+                                              "args": spec.get("args", [])}}}
         path = self.app_dir / "mcp.json"
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(data, indent=2), encoding="utf-8")
         return path
 
     def build_command(self, message: str, session_id: str | None = None) -> list[str]:
+        # A mensagem vai pelo stdin, nao pela linha de comando: no Windows o
+        # `claude.cmd` do npm passa pelo cmd.exe, que quebra acentos e
+        # caracteres como & | % < > em argumentos.
         cmd = [
-            self.cfg.get("bin") or "claude",
-            "-p", message,
+            resolve_bin(self.cfg.get("bin") or "claude"),
+            "-p",
             "--output-format", "stream-json",
             "--verbose",
             "--mcp-config", str(self.mcp_config_path()),
@@ -119,13 +123,20 @@ class ClaudeCodeBrain(Brain):
             cmd = self.build_command(message, session_id)
             try:
                 proc = subprocess.Popen(
-                    cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                    text=True, bufsize=1, cwd=str(self.app_dir),
+                    cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                    text=True, encoding="utf-8", errors="replace", bufsize=1,
+                    cwd=str(self.app_dir), creationflags=NO_WINDOW,
                 )
             except FileNotFoundError:
                 yield {"type": "error", "message": f"CLI do Claude Code nao encontrado ({cmd[0]!r}). "
                                                    "Instale o Claude Code ou use o modo Hermes."}
                 return
+
+            try:
+                proc.stdin.write(message)
+                proc.stdin.close()
+            except OSError:
+                pass
 
             stderr_lines: list[str] = []
             stderr_thread = threading.Thread(

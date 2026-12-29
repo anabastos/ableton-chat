@@ -2,15 +2,15 @@
 
 ## O problema
 
-O Hermes roda no NAS (container). O Live roda no Mac da Ana, escutando só em
-`127.0.0.1:9877`. O NAS não alcança o Mac (NAT doméstico). O caminho atual do
+O Hermes roda no NAS (container). O Live roda no PC da Ana (Windows), escutando só em
+`127.0.0.1:9877`. O NAS não alcança o PC (NAT doméstico). O caminho atual do
 modo `hermes` é o protocolo de texto (`ableton_calls`), que funciona mas custa
 ~12 s e ~17k tokens de prompt por chamada (o Hermes injeta o system prompt dele).
 
 ## O desenho
 
 ```
-NAS (container)                                   Mac da Ana
+NAS (container)                                   PC da Ana (Windows)
 ┌────────────────────────────┐                ┌──────────────────────────────┐
 │ Hermes gateway             │                │ ableton-chat server          │
 │  └─ MCP "ableton" (uvx) ───┼── 127.0.0.1:9877 (shim)                        │
@@ -21,15 +21,15 @@ NAS (container)                                   Mac da Ana
                                               └──────────────────────────────┘
 ```
 
-1. **No Mac** (`ableton_chat/relay_client.py`): thread que faz long-poll
-   `GET https://app.portellolabs.co/ableton-relay/next?id=<mac>` (segura 25 s,
-   devolve bytes na hora que chegam) e `POST …/send?id=<mac>` com o que o Live
+1. **No PC** (`ableton_chat/relay_client.py`): thread que faz long-poll
+   `GET https://app.portellolabs.co/ableton-relay/next?id=<pc>` (segura 25 s,
+   devolve bytes na hora que chegam) e `POST …/send?id=<pc>` com o que o Live
    respondeu. Ela é o cliente TCP do Remote Script: conecta em
    `127.0.0.1:9877`, repassa bytes pro NAS e traz de volta.
 2. **No NAS** (`relay_server.py`, atrás do mesmo cloudflared, path
    `^/ableton-relay`): um servidor TCP em `127.0.0.1:9877` **dentro do
    container** (o lugar que o `mcp-server-ableton-live` procura) que, ao
-   receber conexão do MCP server, canaliza os bytes pro long-poll da Mac.
+   receber conexão do MCP server, canaliza os bytes pro long-poll do PC.
    Path preservado pelo túnel → o proxy precisa aceitar o prefixo `/ableton-relay`
    (ou uma regra de hostname, ex. `hermes.portellolabs.co`).
 3. **No Hermes**: adicionar o MCP server (`hermes mcp add ableton -- uvx
@@ -53,6 +53,6 @@ NAS (container)                                   Mac da Ana
 
 ## Alternativa mais simples (se der preguiça)
 
-Rodar o `hermes` CLI dentro do próprio Mac (perfil separado, `hermes chat -q`),
+Rodar o `hermes` CLI dentro do próprio PC (WSL) (perfil separado, `hermes chat -q`),
 usando o mesmo MCP local. Perde a memória/sessão do Hermes do NAS, mas é 10
 linhas (mais um "cérebro" que faz `subprocess` no `hermes chat -q`).

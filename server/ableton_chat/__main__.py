@@ -13,10 +13,21 @@ from . import __version__
 from .config import APP_DIR, load_config, secret
 
 
+def _redirect_output_if_windowless() -> None:
+    """Sob pythonw.exe (servico do Agendador de Tarefas) nao ha console:
+    manda stdout/stderr para logs/server.log."""
+    if sys.stdout is not None and sys.stderr is not None:
+        return
+    log = open(APP_DIR / "logs" / "server.log", "a", encoding="utf-8", buffering=1)
+    sys.stdout = sys.stdout or log
+    sys.stderr = sys.stderr or log
+
+
 def cmd_serve(args) -> int:
     from .web import serve
 
     cfg = load_config()
+    _redirect_output_if_windowless()
     serve(cfg, host=args.host, port=args.port)
     return 0
 
@@ -79,12 +90,12 @@ def cmd_doctor(args) -> int:
             ).stdout.strip()
         except Exception:
             claude_version = ""
-    _check("Claude Code CLI", bool(claude_path), f"{claude_path} {claude_version}".strip() or "instale/npm i -g @anthropic-ai/claude-code")
+    _check("Claude Code CLI", bool(claude_path), f"{claude_path} {claude_version}".strip() or "instale o Claude Code: irm https://claude.ai/install.ps1 | iex")
 
     uvx_path = shutil.which("uvx") or shutil.which("uv")
-    _check("uvx (para o MCP server do Ableton)", bool(uvx_path), uvx_path or "brew install uv")
+    _check("uvx (para o MCP server do Ableton)", bool(uvx_path), uvx_path or 'powershell -c "irm https://astral.sh/uv/install.ps1 | iex"')
 
-    host = os.environ.get("ABLETON_HOST", "localhost")
+    host = os.environ.get("ABLETON_HOST", "127.0.0.1")
     port = int(os.environ.get("ABLETON_PORT", "9877"))
     live_open = False
     try:
@@ -96,7 +107,7 @@ def cmd_doctor(args) -> int:
         live_open = False
     _check(f"Live ouvindo em {host}:{port}",
            live_open, "Live aberto + Control Surface 'AbletonMCP' selecionada" if live_open
-           else "abra o Live e selecione AbletonMCP em Settings > Link, Tempo & MIDI")
+           else "abra o Live e selecione AbletonMCP em Options > Settings > Link, Tempo & MIDI")
 
     if args.mcp or live_open:
         print("\nTestando o servidor MCP (uma chamada de rede)...")
